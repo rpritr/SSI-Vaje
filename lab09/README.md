@@ -1,223 +1,285 @@
-# 🧩 Vaja 9: Projekt — Vzpostavitev dveh strežnikov v oblaku (Web + Work Server)
+# 🧩 Vaja 9: Projekt — spletni in delovni strežnik
 
-V zadnji vaji boste vzpostavili **dva popolnoma funkcionalna strežnika v oblaku**, konfigurirali spletni strežnik s CMS sistemom ter pripravili delovni/aplikativni strežnik z uporabniškimi skupinami, pravicami, deljenimi mapami, varnostnim kopiranjem ter orodjem za spremljanje delovanja.
+V tej vaji na **enem Linux strežniku** postavite spletno trgovino in delovno okolje z uporabniki, mapami, varnostno kopijo in nadzorom delovanja.
 
-Gre za celovit projekt, ki združuje vse vsebine predmeta.
-
----
-
-# 🎯 **Cilji vaje**
-
-- Vzpostaviti **dva Linux strežnika**
-- Konfigurirati **spletni strežnik** z CMS (WordPress/Drupal/Joomla/Typo3…)
-- Pripraviti **delovni strežnik** z uporabniki, skupinami, pravicami in skupnimi mapami
-- Vzpostaviti **varnostne kopije med strežnikoma** (rsync + cron)
-- Ustvariti skripte za kopiranje uporabniških podatkov
-- Konfigurirati **firewall** in osnovne varnostne prakse
-- Namestiti orodje za **network/statistics monitoring**
-- Dokumentirati celoten potek z **zaslonskimi slikami in opisi**
+V Codespacesu ni drugega strežnika, javnega IP-ja in lastne domene. Zato sta vlogi **web** in **work** na istem računalniku. Varnostna kopija gre z `rsync` v lokalno mapo, ne na drug naslov. Požarnega zidu ne vklapljate.
 
 ---
 
-# 🖥️ **STREŽNIK 1 — Web Server (Ubuntu 22.04 LTS)**
+## 🧱 Predpogoji
 
-## 1. Vzpostavitev okolja
-- Ustvari nov VM z Ubuntu 22.04 LTS
-- Poskrbi za:
-  - SSH dostop
-  - posodobitve (`apt update && apt upgrade`)
-  - namestitev firewalla (`ufw enable` + pravila)
+1. Najprej **forkajte** repozitorij na svoj GitHub račun (gumb **Fork**).
+2. Odprite **svoj fork** in ustvarite Codespace: **Code → Codespaces → Create codespace**.
+3. V terminalu:
 
-## 2. Namestitev spletnega strežnika
-Izberi eno izmed platform:
+```bash
+cd lab09
+```
 
-### ✔ LAMP (Apache2 + MariaDB + PHP)
-ali  
-### ✔ LEMP (Nginx + MariaDB + PHP-FPM)
+Codespaces nima **systemd**. Storitve zaženite z `sudo service ... start`, ne s `systemctl`.
 
-## 3. Gostovanje CMS sistema
+Po ponovnem odprtju Codespacesa znova zaženite:
 
-Izberi enega:
-- **WordPress**
-- Drupal
-- Joomla
-- Typo3
+```bash
+sudo service apache2 start
+sudo service mysql start
+sudo service cron start
+sudo service ssh start
+```
 
-Naloge:
-1. Ustvari domeno/poddomeno (lahko preko Okeanos DNS ali drugega DNS-ja)
-2. Konfiguriraj VirtualHost
-3. Namesti CMS
-4. Poskrbi, da se stran naloži na naslov *http://moja-domena.tld*
+Spletno stran odprete v zavihku **Ports**: **Forward a Port** → vpišite `80` → ikona globusa. Naslova ne sestavljajte na roko.
 
-## 4. Podpora za spletno trgovino
-Izberi rešitev:
-- WordPress → WooCommerce
-- Drupal Commerce
-- Joomla → VirtueMart
-- Magento (če želiš napredno rešitev)
-
-Namesti in preveri delovanje trgovine.
-
-## 5. Firewall in varnost
-- Dovoli: `80`, `443`, `22`
-- Blokiraj vse ostalo
-- Namesti **fail2ban**
+Ukaza `sudo ufw enable` **ne zaženite**. Codespace lahko postane nedosegljiv.
 
 ---
 
-# 🗄️ **STREŽNIK 2 — Work / Application Server (Ubuntu 20.04 LTS)**
+## 🎯 Cilji
 
-## 1. Vzpostavitev okolja
-- Nova VM z Ubuntu 20.04 LTS
-- SSH dostop
-- Posodobi sistem
+- Spletni strežnik: Apache, MySQL, PHP, WordPress in WooCommerce
+- Uporabniki, skupine in skupne mape z omejenimi pravicami
+- Varnostna kopija spletne vsebine (`rsync` + cron) in skripta za domačo mapo uporabnika
+- Pregled obremenitve strežnika
+- Zapis pravil požarnega zidu, brez vklopa na tem strežniku
+- Kratka dokumentacija s slikami
 
-## 2. Uporabniki in skupine
+---
 
-### Oddelki (skupine)
-- vodstvo
-- racunovodstvo
-- operativa
-- logistika
-- proizvodnja
-- informatika
+## 1. Spletni strežnik
+
+### Namestitev
+
+```bash
+sudo apt update
+sudo apt -y install apache2 mysql-server php libapache2-mod-php php-mysql php-gd php-xml php-mbstring php-curl php-zip php-intl unzip
+sudo service apache2 start
+sudo service mysql start
+sudo service apache2 restart
+```
+
+### Baza za WordPress
+
+Geslo ima velike in male črke, številko in znak `#`. Znaka `!` ne uporabite.
+
+```bash
+sudo mysql -e "CREATE DATABASE wordpress DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+sudo mysql -e "CREATE USER 'wp_user'@'localhost' IDENTIFIED BY 'WpTrgovina#2026';"
+sudo mysql -e "GRANT ALL PRIVILEGES ON wordpress.* TO 'wp_user'@'localhost'; FLUSH PRIVILEGES;"
+```
+
+### WordPress
+
+```bash
+cd /tmp
+curl -fsSL -o wordpress.tar.gz https://wordpress.org/latest.tar.gz
+tar -xzf wordpress.tar.gz
+sudo rm -rf /var/www/html/wordpress
+sudo mv wordpress /var/www/html/wordpress
+sudo chown -R www-data:www-data /var/www/html/wordpress
+```
+
+V zavihku **Ports** odprite vrata **80** in na konec naslova dodajte `/wordpress`. V namestitvenem obrazcu:
+
+| Polje | Vrednost |
+|---|---|
+| Strežnik baze | `localhost` |
+| Ime baze | `wordpress` |
+| Uporabnik | `wp_user` |
+| Geslo | `WpTrgovina#2026` |
+
+Če vas stran po namestitvi preusmeri na `localhost`, v datoteko `/var/www/html/wordpress/wp-config.php` nad vrstico `/* That's all, stop editing! */` dodajte naslov iz zavihka Ports:
+
+```php
+define('WP_HOME', 'https://IME-80.app.github.dev/wordpress');
+define('WP_SITEURL', 'https://IME-80.app.github.dev/wordpress');
+```
+
+`IME` zamenjajte s svojim naslovom. Nato stran osvežite.
+
+### Trgovina
+
+V WordPressu: **Plugins → Add New Plugin → WooCommerce → Install → Activate** in dokončajte čarovnika. V dokumentacijo dodajte sliko izdelka in košarice.
+
+---
+
+## 2. Uporabniki, skupine in mape
+
+Na istem strežniku pripravite delovno okolje.
+
+### Skupine
+
+`vodstvo`, `racunovodstvo`, `operativa`, `logistika`, `proizvodnja`, `informatika`
 
 ### Uporabniki
-Za vsakega zaposlenega:
-- ustvari uporabnika
-- dodaj ga v ustrezno skupino
-- ustvari geslo
-- omogoči dostop do domačega imenika
 
-(Lahko pripraviš skripto npr. `users.sh`.)
+Za vsako skupino ustvarite vsaj enega uporabnika z domačo mapo in geslom. Uporabnika iz skupine `informatika` dodajte še v `sudo` in v vse ostale skupine.
 
-## 3. Imeniki in pravice
+Zgled za enega uporabnika:
 
-### Struktura:
-```
-/srv/share/
-    Vodstvo/
-    Racunovodstvo/
-    Operativa/
-    Logistika/
-    Proizvodnja/
-    Informatika/
-    skupno/
+```bash
+sudo groupadd vodstvo
+sudo useradd -m -s /bin/bash -g vodstvo ana
+sudo passwd ana
 ```
 
-### Pravila:
-- Vsaka mapa → dostop samo člani skupine
-- Informatika → **sudo** + dostop do vsega
-- `skupno/` → vsi lahko berejo in pišejo
-- Lastništvo: `root:skupina`
-- Pravice: `770` (razen skupno → `777` ali `775`)
+Informatika:
+
+```bash
+sudo usermod -aG sudo,vodstvo,racunovodstvo,operativa,logistika,proizvodnja IME_UPORABNIKA
+```
+
+Pripravite lahko skripto `users.sh`, ki ustvari vse skupine in uporabnike.
+
+### Mape
+
+```text
+/srv/share/Vodstvo
+/srv/share/Racunovodstvo
+/srv/share/Operativa
+/srv/share/Logistika
+/srv/share/Proizvodnja
+/srv/share/Informatika
+/srv/share/skupno
+```
+
+Pravila:
+
+- mapa oddelka: lastnik `root`, skupina oddelka, pravice `770`
+- `skupno`: pravice `777`
+- član oddelka piše samo v svojo mapo in v `skupno`
+- informatika pride v vse mape, ker je član vseh skupin
+
+Zgled:
+
+```bash
+sudo mkdir -p /srv/share/Vodstvo
+sudo chown root:vodstvo /srv/share/Vodstvo
+sudo chmod 770 /srv/share/Vodstvo
+
+sudo mkdir -p /srv/share/skupno
+sudo chmod 777 /srv/share/skupno
+```
+
+Preverite z `ls -ld /srv/share/*` in s prijavo testnega uporabnika (`sudo -u ana touch /srv/share/Vodstvo/test.txt`).
 
 ---
 
-# 🔄 **Varnostno kopiranje (Backup Sistem)**
+## 3. Varnostna kopija
 
-Vzpostavi se na delovnem strežniku.
+Na dveh ločenih strežnikih bi `rsync` tekel prek SSH na IP drugega strežnika. Tukaj je vir `/var/www/`, cilj pa mapa na istem strežniku.
 
-## 1. Dnevne, tedenske in mesečne kopije web strežnika
-
-### Lokacije:
-```
-/root/backup/web/daily
-/root/backup/web/weekly
-/root/backup/web/monthly
-/root/backup/log.txt
+```bash
+sudo mkdir -p /root/backup/web/daily /root/backup/web/weekly /root/backup/web/monthly /root/backup/operational
 ```
 
-### Uporabi:
-- `rsync`
-- `cron`
-- SSH ključe za avtomatski dostop
+Skripta `backup_web.sh`:
 
-### Primer vnosa v cron:
-Dnevno:
-```
-0 3 * * * rsync -avz root@WEB_SERVER:/var/www/ /root/backup/web/daily >> /root/backup/log.txt
-```
-
-Tedensko:
-```
-0 4 * * 1 rsync -avz root@WEB_SERVER:/var/www/ /root/backup/web/weekly >> /root/backup/log.txt
+```bash
+#!/bin/bash
+tip="${1:-daily}"
+datum=$(date '+%Y-%m-%d %H:%M:%S')
+mkdir -p "/root/backup/web/$tip"
+rsync -a /var/www/ "/root/backup/web/$tip/"
+echo "$datum  $tip  /var/www -> /root/backup/web/$tip" >> /root/backup/log.txt
 ```
 
-Mesečno:
-```
-0 5 1 * * rsync -avz root@WEB_SERVER:/var/www/ /root/backup/web/monthly >> /root/backup/log.txt
+```bash
+sudo cp backup_web.sh /usr/local/bin/backup_web.sh
+sudo chmod 755 /usr/local/bin/backup_web.sh
+sudo /usr/local/bin/backup_web.sh daily
+sudo tail /root/backup/log.txt
 ```
 
-Log naj vsebuje:
-- datum in uro
-- tip kopije (daily/weekly/monthly)
+### Cron
+
+Cron teče samo, dokler je Codespace odprt. Po zaprtju se ob 3:00 ne zgodi nič.
+
+```bash
+sudo apt -y install cron
+sudo service cron start
+echo '0 3 * * * root /usr/local/bin/backup_web.sh daily' | sudo tee /etc/cron.d/web-backup
+echo '0 4 * * 1 root /usr/local/bin/backup_web.sh weekly' | sudo tee -a /etc/cron.d/web-backup
+echo '0 5 1 * * root /usr/local/bin/backup_web.sh monthly' | sudo tee -a /etc/cron.d/web-backup
+sudo chmod 644 /etc/cron.d/web-backup
+sudo service cron restart
+```
+
+### SSH ključ na istem strežniku
+
+S tem preverite prijavo s ključem. Namesto drugega strežnika je cilj `localhost`.
+
+```bash
+sudo apt -y install openssh-server
+sudo service ssh start
+mkdir -p ~/.ssh
+chmod 700 ~/.ssh
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""
+cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+ssh -o StrictHostKeyChecking=accept-new localhost echo OK
+```
+
+### Skripta za domačo mapo
+
+`backup_user.sh` prejme ime uporabnika in z `rsync` kopira `/home/UPORABNIK` v `/root/backup/operational/UPORABNIK/`. V log zapiše datum in ime. Zaženite jo za vsaj enega uporabnika.
 
 ---
 
-# 👤 **Backup skripta za uporabnike**
+## 4. Nadzor delovanja
 
-Pripravi skripto:
-
-`backup_user.sh USER`
-
-Naloga skripte:
-- sprejme ime uporabnika
-- kopira njegov `/home/USER` v:
-
-```
-/root/backup/operational/USER/
+```bash
+sudo apt -y install glances
+glances
 ```
 
-- uporabi rsync
-- zapiše log operacije
+V dokumentaciji zapišite, kje v izpisu vidite CPU, pomnilnik, procese in mrežo. Izhod je s tipko `q`.
 
 ---
 
-# 📡 **Monitoring strežnika**
+## 5. Požarni zid
 
-Izberi orodje in ga namesti:
-- **Netdata** (priporočeno – zelo enostavno)
-- Zabbix agent
-- Prometheus node exporter
-- Glances
+Pravila zapišite v datoteko `firewall-pravila.sh`. Datoteke **ne zaženite** in ne vključite `ufw enable`.
 
-Argumentiraj:
-- zakaj si izbral ravno to orodje
-- kako omogoča spremljanje obremenitve, RAM, CPU, I/O, mreže …
+```bash
+# Na pravem strežniku, ne v Codespacesu:
+# sudo ufw default deny incoming
+# sudo ufw default allow outgoing
+# sudo ufw allow 22/tcp
+# sudo ufw allow 80/tcp
+# sudo ufw allow 443/tcp
+# sudo ufw enable
+```
 
----
-
-# ✔️ **Končni rezultat**
-
-Po zaključku mora biti vzpostavljeno:
-
-### ■ Web Server:
-- delujoča spletna stran (CMS)
-- delujoča spletna trgovina
-- pravilno nastavljen firewall
-- HTTPS (priporočljivo Let's Encrypt)
-
-### ■ Work Server:
-- vsi uporabniki + skupine
-- strukturirani imeniki z dovoljenji
-- skupna mapa
-- avtomatske varnostne kopije
-- skripta za kopiranje uporabnikov
-- monitoring sistem
-
-### ■ Oba strežnika:
-- dostopna prek SSH
-- dokumentirana postavitev z zaslonskimi slikami
+V dokumentaciji razložite, zakaj so odprta samo vrata 22, 80 in 443.
 
 ---
 
-# 📝 **Oddaja**
+## ✔️ Pred oddajo
 
-Oddate:
-- PDF dokumentacijo (opis + slike)
-- glavne konfiguracijske datoteke
-- skripte (npr. backup, users.sh)
-- seznam uporabljenih ukazov
-- IP naslova obeh strežnikov
-- dostop (uporabnik + geslo ali ključ)
+- WordPress in WooCommerce se odpreta prek vrat **80**
+- `ls -ld /srv/share/*` ustreza pravilom oddelkov
+- `/root/backup/log.txt` vsebuje vsaj eno uspešno kopijo
+- `backup_user.sh` naredi kopijo ene domače mape
+- `ssh localhost echo OK` izpiše `OK`
+- `glances` ste zagnali in opisali izpis
+- `firewall-pravila.sh` obstaja in ga niste pognali
+
+---
+
+## 📝 Oddaja
+
+- PDF: kratki opis, slike trgovine, pravic, loga kopije in `glances`
+- skripte `users.sh` (če ste jo napisali), `backup_web.sh`, `backup_user.sh`, `firewall-pravila.sh`
+- naslov strani iz zavihka **Ports**
+
+Gesel in zasebnih ključev ne prilagajte.
+
+---
+
+## 🧰 Če kaj ne dela
+
+- `System has not been booted with systemd` → uporabite `sudo service ... start`.
+- Brskalnik strani ne najde → v **Ports** vpišite `80` in odprite ikono globusa. Pred tem: `sudo service apache2 start`.
+- `Your password does not satisfy the current policy requirements` → geslo potrebuje velike in male črke, številko in poseben znak, brez `!`.
+- `You are not allowed to create a user with GRANT` → najprej mora uspeti `CREATE USER`.
+- WordPress kaže `localhost` → nastavite `WP_HOME` in `WP_SITEURL` na naslov iz **Ports**.
+- Cron se ni izvedel → Codespace je bil zaprt ali `cron` ne teče (`sudo service cron start`). Kopijo lahko vedno ročno preverite z `sudo /usr/local/bin/backup_web.sh daily`.

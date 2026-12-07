@@ -25,7 +25,7 @@ Vsaka vaja se nahaja v svoji mapi, znotraj katere je datoteka **README.md**, ki 
 | `lab06` | Napredna Bash skripta – delo z datotekami, filtri in orodji ukazne vrstice |
 | `lab07` | Procesi in uporabniki |
 | `lab08` | Namestitev LAMP (Apache2, MySQL, PHP) in skripta za Virtual Host |
-| `lab09` | Projekt — Vzpostavitev dveh strežnikov v oblaku (Web + Work Server) |
+| `lab09` | Projekt — spletni in delovni strežnik na enem Linux strežniku |
 
 ---
 
